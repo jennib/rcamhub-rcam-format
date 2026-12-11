@@ -158,6 +158,14 @@ integration guide, inlined as one plain-text document.
   fillet RADIUS for `"round"`/`"inverted"` but the bevel SETBACK for
   `"chamfer"`**; those are the same figure only at a 90° corner, which is why a
   `rectangle` gets away with one meaning.
+- A **box or tray from flat panels**: draw each panel as its own `rectangle` (or
+  closed `polyline`) at its finished outside size, then join mating edges with a
+  `fingerJoints[]` entry — `{"a": {"entityId": "wall", "edgeKey": "mid_t"}, "b":
+  {"entityId": "base", "edgeKey": "mid_b"}, ...}`, side `a` getting the fingers.
+  Do not draw the fingers into the panels: as a joint they follow the panel and
+  the stock thickness, carry the fit allowance and corner relief, and stay
+  editable. The two edges must be the same length. See "Finger joints" in the
+  format guide.
 - An embedded image carrying **`zRangeMM`** is a HEIGHT MAP from an imported STL,
   not a picture: byte 255 is the model's top surface (no cut), byte 0 its base
   (full depth), and `zRangeMM` is the carve depth in mm at true scale. Preserve
@@ -309,6 +317,7 @@ vocabularies is unchanged.
   "variables": [ /* named numbers, may reference each other */ ],
   "bindings": [ /* headless formula → an entity scalar (e.g. circle radius) */ ],
   "patterns": [ /* linear / circular patterns */ ],
+  "fingerJoints": [ /* optional; finger joints between edges, see below */ ],
   "operations": [ /* CAM toolpaths */ ],
   "tools": [ /* reusable tool definitions referenced by operations */ ],
   "fonts": [ /* embedded non-bundled fonts used by text entities */ ],
@@ -1058,6 +1067,54 @@ it does not generate geometry on load.
 - **Instances are owned by the pattern.** Editing a single copy — moving or
   re-layering it — is overwritten the next time the pattern regenerates. Edit the
   source (or the pattern params/variables) instead; the copies follow.
+
+## Finger joints
+
+`fingerJoints[]` joins pairs of straight edges with interlocking fingers — the
+usual way to build a box or tray from flat panels. Side `a` gets the fingers,
+side `b` the matching slots. Omitted when there are none.
+
+```jsonc
+{
+  "id": "fj1",
+  "a": { "entityId": "wall-front", "edgeKey": "mid_t" },
+  "b": { "entityId": "base", "edgeKey": "mid_b" },
+  "fingerW": 6.35, "gapW": 6.35, "borderW": 6.35,  // mm
+  "allowance": 0.127,                               // total finger/slot clearance, mm
+  "depthA": 6, "depthB": 6, "depthFromSheet": true, // follow stockThickness
+  "fillet": "dogbone", "filletR": 1.5875            // "none" | "dogbone" | "tbone-base" | "tbone-finger"
+}
+```
+
+- **The shapes are not edited.** A rectangle stays a rectangle with its own
+  corners, constraints and dimensions; the joint is applied to its outline when
+  it is drawn, exported and cut. Change the panel and the joint follows.
+- **Which edges.** A rectangle (`mid_b`, `mid_r`, `mid_t`, `mid_l`) or a closed
+  polyline (`mid_<startVertexId>`, plus `toVertexId` naming the vertex the edge
+  runs to). Both edges must be straight, on two different shapes, the same
+  length (within 0.001 mm), and have square corners at both ends.
+- **Layout.** As many whole fingers as fit between the two borders, a gap at
+  each end, the leftover split equally — so the pattern is the same read from
+  either end, and it does not matter which way the two edges run.
+- **Allowance** is the total clearance: half comes off each finger, half is
+  added to each slot. It is already in the outline, so the profile toolpath needs
+  no allowance of its own.
+- **Depth.** `depthA` is how far side `a`'s fingers reach, `depthB` how far `b`'s
+  slots reach — normally the mating panel's thickness. With `depthFromSheet`,
+  both are a cache of `stockThickness` and are rewritten when it changes.
+- **Where two joints meet at a corner** of one panel (a box's walls), make
+  `borderW + gapW` at least the material thickness, or the fingers of the two
+  joints run into each other; pre-flight warns (`finger-joint-corner-crowded`).
+- **Corner relief** is drawn into the outline (`fillet`, `filletR`), so a round
+  cutter reaches each inside corner. Use a radius at least the cutter's.
+- **`keep`** (per side): `"outside"` (default) — the drawn line is the outside
+  of the joint and everything is cut in from it; `"inside"` — the line is the
+  base of the joint and the fingers stand proud of it. **`reversed`** mirrors
+  that side's comb to the other side of the line.
+- **A joint that cannot be built is not drawn** — both edges stay plain and the
+  app reports why (edges of different length, an edge that no longer exists, an
+  edge too short for one finger, a fillet too big for its finger). It is never
+  moved onto another edge.
 
 ## Features (generator output)
 
@@ -1873,6 +1930,11 @@ Canonical URL: https://rcamhub.com/schema/rcam-v3.schema.json
       "items": { "$ref": "#/$defs/pattern" },
       "description": "Pattern definitions (linear, circular, hex)."
     },
+    "fingerJoints": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/fingerJoint" },
+      "description": "Finger joints between pairs of straight edges. Omitted when there are none."
+    },
     "operations": {
       "type": "array",
       "items": { "$ref": "#/$defs/operation" },
@@ -2672,6 +2734,40 @@ Canonical URL: https://rcamhub.com/schema/rcam-v3.schema.json
         "diameter": { "type": "number", "exclusiveMinimum": 0, "description": "Cylinder stock diameter, mm. 360° of rotation = π·diameter of surface travel." },
         "wrapAxis": { "enum": ["x", "y"], "description": "Which work axis rolls around the cylinder. \"y\" (default): Y wraps to rotation, X runs along the length. \"x\": swapped." },
         "zero": { "enum": ["surface", "center"], "description": "Where Z0 sits. \"surface\" (default): Z0 = top of the cylinder surface, cuts negative; gSender needs its \"Visualize non-center zeros\" toggle to visualize it. \"center\": Z0 = rotary axis (centreline), surface at Z = radius — the native rotary convention gSender visualizes with no toggle. Omitted = \"surface\"." }
+      }
+    },
+
+    "fingerJoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "a", "b", "fingerW", "gapW", "borderW", "allowance", "depthA", "depthB", "depthFromSheet", "fillet", "filletR"],
+      "description": "A finger joint between two straight edges of two closed shapes. Side a gets fingers, side b the matching slots. The shapes' own geometry is unchanged: the joint is applied to their outline when it is drawn and cut. A joint that cannot be built (edges of different length, an edge that no longer exists, settings that do not fit) draws both edges plain and is reported — it is never moved to another edge.",
+      "properties": {
+        "id": { "type": "string" },
+        "a": { "$ref": "#/$defs/fingerJointEdge", "description": "The side that gets the fingers." },
+        "b": { "$ref": "#/$defs/fingerJointEdge", "description": "The side that gets the slots." },
+        "fingerW": { "type": "number", "exclusiveMinimum": 0, "description": "Finger width, mm (before allowance)." },
+        "gapW": { "type": "number", "minimum": 0, "description": "Gap between fingers, mm." },
+        "borderW": { "type": "number", "minimum": 0, "description": "Kept clear of fingers at each end of the edge, mm." },
+        "allowance": { "type": "number", "minimum": 0, "description": "Total clearance between a finger and its slot, mm: half comes off each finger, half is added to each slot." },
+        "depthA": { "type": "number", "exclusiveMinimum": 0, "description": "How far side a's fingers reach, mm. A resolved cache of the stock thickness when depthFromSheet is true." },
+        "depthB": { "type": "number", "exclusiveMinimum": 0, "description": "How far side b's slots reach, mm. A resolved cache of the stock thickness when depthFromSheet is true." },
+        "depthFromSheet": { "type": "boolean", "description": "Depths follow the job's stockThickness, so changing the stock updates every joint." },
+        "fillet": { "enum": ["none", "dogbone", "tbone-base", "tbone-finger"], "description": "Relief drawn into each inside corner so a round cutter reaches it. tbone-base cuts past the floor; tbone-finger cuts sideways into the finger." },
+        "filletR": { "type": "number", "minimum": 0, "description": "Relief radius, mm — at least the cutter's radius." }
+      }
+    },
+
+    "fingerJointEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entityId", "edgeKey"],
+      "properties": {
+        "entityId": { "type": "string", "description": "A rectangle or a closed polyline." },
+        "edgeKey": { "type": "string", "description": "The edge: mid_b / mid_r / mid_t / mid_l on a rectangle; mid_<startVertexId> on a polyline." },
+        "toVertexId": { "type": "string", "description": "Polyline only: the vertex the edge runs to. Lets the edge be found after the polyline's vertex order is reversed (Flip)." },
+        "keep": { "enum": ["outside", "inside"], "description": "Which size the drawn edge keeps. \"outside\" (default): the line is the outside of the joint, everything is cut in from it. \"inside\": the line is the base of the joint and the fingers stand proud of it." },
+        "reversed": { "type": "boolean", "description": "Mirror this side's fingers to the other side of the drawn line. Default false." }
       }
     },
 
