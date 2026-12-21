@@ -154,6 +154,7 @@ var SCALAR_LABEL = {
 	canvas: "Work area size",
 	displayUnit: "Display units",
 	stockThickness: "Stock thickness",
+	fitAllowance: "Joint fit allowance",
 	stockRect: "Stock position",
 	origin: "Origin corner",
 	machineKind: "Machine kind",
@@ -198,6 +199,7 @@ var SCALARS = [
 	"canvas",
 	"displayUnit",
 	"stockThickness",
+	"fitAllowance",
 	"stockRect",
 	"origin",
 	"machineKind",
@@ -468,6 +470,7 @@ function mergeRcam(base, ours, theirs) {
 		canvas: s.canvas,
 		displayUnit: s.displayUnit,
 		stockThickness: s.stockThickness,
+		...s.fitAllowance !== void 0 ? { fitAllowance: s.fitAllowance } : {},
 		...counter !== 1 ? { counter } : {},
 		...s.stockRect ? { stockRect: s.stockRect } : {},
 		origin: s.origin,
@@ -576,6 +579,7 @@ var LENGTH_LEAVES = /* @__PURE__ */ new Set([
 ]);
 var LENGTH_ROOTS = /* @__PURE__ */ new Set([
 	"stockThickness",
+	"fitAllowance",
 	"canvas",
 	"stockRect",
 	"endPosition",
