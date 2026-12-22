@@ -119,6 +119,12 @@ integration guide, inlined as one plain-text document.
   Ignored while `tabs`/`leadIn`/`leadOut`/`perforate` is absent.
 - `"depth": "-stock"` is the common case — a profile that always cuts through
   whatever the stock currently is.
+- A top-level `material` (`"softwood"|"hardwood"|"plastic"|"aluminium"`) is a
+  record of what the user chose, never an instruction: the app wrote that
+  material's published feeds, spindle speed and `stepdown` into the tools and
+  operations it covers, and those plain numbers are what is cut. Writing
+  `material` alone changes nothing; write the numbers too. A tool's optional
+  `flutes` (1–20) is the cutting-edge count.
 
 ## Laser jobs from layers
 
@@ -325,6 +331,7 @@ vocabularies is unchanged.
   "displayUnit": "mm",                          // "mm" | "in" (display only)
   "stockThickness": 10,                         // mm, default 10
   "fitAllowance": 0.15,                         // mm, joint fit allowance, default 0.1 (omitted when 0.1)
+  "material": "hardwood",                       // optional: "softwood" | "hardwood" | "plastic" | "aluminium"; see below
   "counter": 1,                                 // incrementing serial counter, default 1 (omitted when 1)
   "origin": { "x": "left", "y": "front", "z": "top" },
   "machineKind": "mill",                         // "mill" | "laser" | "mill-rotary" | "laser-rotary" | "tufting", default "mill"
@@ -437,6 +444,20 @@ Defaults applied when omitted: `stockThickness` → 10, `fitAllowance` → 0.1,
 `origin` → front-left-top, `machineKind` → `"mill"`,
 `endPosition` → `null`, `layers` → one `"layer-0"` "Default" layer,
 `groups`/`variables`/`patterns`/`operations`/`tools`/`fonts`/`blockDefinitions` → empty.
+`material` → not set.
+
+`material` says what the stock is: `"softwood"` (softwood, MDF, soft plywood),
+`"hardwood"` (hardwood, hardwood plywood), `"plastic"` (acrylic, PVC, HDPE,
+acetal) or `"aluminium"` (6061). **Nothing is cut from this field.** Choosing a
+material in the app writes the numbers Sienci Labs publishes for it (its LongMill
+Feeds & Speeds tables, Regular Speed) into every tool that has a published row
+and every operation running one: `feedrate`, `plungeRate`, `spindleSpeed`, and
+the `stepdown` (unless a `paramExprs.stepdown` drives it). Those numbers are what
+the file records and what is posted, so a reader that ignores `material` cuts
+exactly what the app would. A row exists for a flat `end-mill` whose `flutes` is
+1 or 2 and whose `diameter` is within 6% of 1/8" or 1/4" (so 3 mm and 6 mm are
+covered); every other tool keeps its own numbers. Pre-flight warns when an
+operation's pass is deeper than the published `stepdown` for its tool.
 
 `machineKind` is two independent choices in one field — the **head** and the
 **stock**.
@@ -1706,6 +1727,11 @@ three numbers.
   "diameter": 6, "feedrate": 900, "plungeRate": 250, "spindleSpeed": 18000, "safeZ": 5 }
 ```
 
+`flutes` (optional, an integer 1–20) is the number of cutting edges. Absent
+means nobody has said, and such an end mill takes no material numbers (see
+`material` above): a single-flute bit run on the two-flute row would take twice
+the chip it was tested at.
+
 When RapidCAM saves a file it embeds only the tools actually referenced by an
 operation, so the file is self-contained and portable. See
 `mounting-plate-cam.rcam` for an example of two operations driven by a shared
@@ -1866,6 +1892,10 @@ Canonical URL: https://rcamhub.com/schema/rcam-v3.schema.json
       "type": "number",
       "minimum": 0,
       "description": "Joint fit allowance in mm: how much wider a slot is than the part that fits into it, in total rather than per side, one figure for the whole project. Exposed to expressions as the fit / fit_allowance / fitAllowance keyword; generators bind their joint clearance to it. Default 0.1 if omitted (omitted when 0.1)."
+    },
+    "material": {
+      "enum": ["softwood", "hardwood", "plastic", "aluminium"],
+      "description": "What the stock is: softwood (softwood, MDF, soft plywood), hardwood (hardwood, hardwood plywood), plastic (acrylic, PVC, HDPE, acetal) or aluminium (6061). Omitted = not set. Nothing is cut from this field: choosing it in the app WRITES the published feeds, spindle speed and stepdown (Sienci Labs' LongMill tables, Regular Speed) into the tools and operations it covers, and those are what the file records. A reader that does not know a value may ignore it."
     },
     "counter": {
       "type": "number",
@@ -2963,7 +2993,8 @@ Canonical URL: https://rcamhub.com/schema/rcam-v3.schema.json
         "plungeRate": { "type": "number", "exclusiveMinimum": 0, "description": "mm/min" },
         "spindleSpeed": { "type": "number", "minimum": 0, "description": "rpm" },
         "safeZ": { "type": "number", "description": "mm above work surface" },
-        "stepdown": { "type": "number", "exclusiveMinimum": 0, "description": "Pass depth for this cutter, mm. Optional. A seed, like number: loading the tool into an operation sets that operation's stepdown (unless the stepdown is bound to an expression), and operation.stepdown stays authoritative from there." }
+        "stepdown": { "type": "number", "exclusiveMinimum": 0, "description": "Pass depth for this cutter, mm. Optional. A seed, like number: loading the tool into an operation sets that operation's stepdown (unless the stepdown is bound to an expression), and operation.stepdown stays authoritative from there." },
+        "flutes": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Number of cutting edges. Optional; absent = not known. An end mill takes a material's published numbers only when this is known." }
       }
     }
   }
