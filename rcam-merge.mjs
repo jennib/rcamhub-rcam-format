@@ -113,6 +113,7 @@ function describeEntityJson(o, unit) {
 }
 /** What each non-entity collection calls one of its members. */
 var NOUN = {
+	boards: "Board",
 	groups: "Group",
 	blockDefinitions: "Block",
 	features: "Feature",
@@ -157,6 +158,7 @@ var SCALAR_LABEL = {
 	fitAllowance: "Joint fit allowance",
 	material: "Material",
 	stockRect: "Stock position",
+	nestSheets: "Sheets",
 	origin: "Origin corner",
 	machineKind: "Machine kind",
 	endPosition: "End position",
@@ -174,6 +176,7 @@ function describeScalar(field) {
 // src/io/rcamMerge.ts
 /** Every collection in the format that is keyed by `id`, in file order. */
 var COLLECTIONS = [
+	"boards",
 	"groups",
 	"blockDefinitions",
 	"features",
@@ -203,6 +206,7 @@ var SCALARS = [
 	"fitAllowance",
 	"material",
 	"stockRect",
+	"nestSheets",
 	"origin",
 	"machineKind",
 	"endPosition",
@@ -476,6 +480,8 @@ function mergeRcam(base, ours, theirs) {
 		...s.material !== void 0 ? { material: s.material } : {},
 		...counter !== 1 ? { counter } : {},
 		...s.stockRect ? { stockRect: s.stockRect } : {},
+		...s.nestSheets ? { nestSheets: s.nestSheets } : {},
+		...c.boards.length ? { boards: c.boards } : {},
 		origin: s.origin,
 		...s.machineKind !== void 0 && s.machineKind !== "mill" ? { machineKind: s.machineKind } : {},
 		...s.endPosition ? { endPosition: s.endPosition } : {},
