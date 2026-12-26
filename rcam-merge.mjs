@@ -166,6 +166,7 @@ var SCALAR_LABEL = {
 	flip: "Double-sided setup",
 	rotary: "Rotary setup",
 	metadata: "Job metadata",
+	cutsView: "Show cuts slider",
 	activeLayerId: "Active layer",
 	counter: "Serial counter"
 };
@@ -214,6 +215,7 @@ var SCALARS = [
 	"flip",
 	"rotary",
 	"metadata",
+	"cutsView",
 	"activeLayerId"
 ];
 /**
@@ -489,6 +491,7 @@ function mergeRcam(base, ours, theirs) {
 		...s.flip ? { flip: s.flip } : {},
 		...s.rotary ? { rotary: s.rotary } : {},
 		...s.metadata ? { metadata: s.metadata } : {},
+		...s.cutsView ? { cutsView: s.cutsView } : {},
 		groups: c.groups,
 		...c.blockDefinitions.length ? { blockDefinitions: c.blockDefinitions } : {},
 		...c.features.length ? { features: c.features } : {},
