@@ -1076,6 +1076,10 @@ rather than quietly refusing a spoilboard nobody has drawn yet.
 references other variables** (`"width * 0.1"`). Variables are evaluated in
 dependency order, so declaration order doesn't matter; a reference cycle (or a
 self-reference) leaves those variables at their last value rather than looping.
+Optional `kind: "scalar"` makes a variable unitless: `expr: "2"` evaluates to
+2 even in an inch document, and is never converted when display units change.
+Use the Number option in the variable editor for counts and ratios. Omitted
+`kind` (or `"length"`) preserves the length interpretation of existing files.
 Bare numbers inside a formula are millimetres (like dimension formulas), and a
 number may carry its own unit: `"width - 3mm"`, `"width - 1/4in"`. That holds
 for every expression in the format, not only a variable's. An app older than
@@ -1186,7 +1190,9 @@ it does not generate geometry on load.
 - `count*` and `spacing*` are resolved caches; when an `*Expr` is present it is the
   source of truth — re-evaluated against `variables` (counts rounded, clamped to
   ≥1 linear / ≥2 circular) when the pattern is created or regenerated. So a
-  variable can drive how *many* copies exist, not just their spacing. The
+  variable can drive how *many* copies exist, not just their spacing. In an
+  inch document, set the quantity variable to `kind: "scalar"` so a bare
+  expression of `2` evaluates to 2, not 50.8 mm. The
   `instanceIds` snapshot still must match the resolved count; regenerating in the
   app reconciles it.
 - `boundaryId` (optional) names a closed entity — a rectangle or closed polyline
@@ -1200,11 +1206,20 @@ it does not generate geometry on load.
   reports it instead of generating the copies the boundary was holding back.
 - **CAM follows patterns.** A toolpath whose `entityIds` reference any member of a
   pattern (its source or any instance) is expanded at toolpath/preview time to
-  cover the whole pattern — so a profile/drill assigned to patterned geometry
-  cuts every copy and tracks the count as it grows or shrinks. You only need to
-  assign the op to the master; you don't have to list every copy in `entityIds`.
-  Set the op's `followPattern` to `false` to opt out (cut only the literal
-  `entityIds`).
+  cover only the corresponding copies of each targeted source entity. The
+  first ID in every `instanceIds` row is a copy of the first source, and so on.
+  A profile of a part outline never also profiles its pocket or holes. Each
+  operation tracks its own targets as the pattern grows or shrinks. Set
+  `followPattern` to `false` to cut only the literal `entityIds`.
+  Legacy pocket `islandIds` follow their own corresponding copies. Picked
+  `regions` follow corresponding faces by mapping complete loops from one
+  instance to another; fixed enclosing loops can remain in place. Ambiguous
+  faces that span multiple independently patterned shapes or mix patterned
+  and fixed edges in one loop are not expanded.
+- `instanceKeys` (optional) lists the structural step keys in `instanceIds`
+  order, preserving instance identity even when boundary culling changes.
+  Deleting only part of a multi-entity instance dissolves the pattern while
+  retaining CAM assignments on the surviving geometry.
 - **Instances are owned by the pattern.** Editing a single copy — moving or
   re-layering it — is overwritten the next time the pattern regenerates. Edit the
   source (or the pattern params/variables) instead; the copies follow.
@@ -2903,7 +2918,8 @@ Canonical URL: https://rcamhub.com/schema/rcam-v3.schema.json
         "id": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$", "maxLength": 64, "description": "Valid identifier; referenced by expressions. Capped so a generated document cannot carry an unbounded one into anything that renders it." },
         "expr": { "type": "string", "maxLength": 256, "description": "Raw input string, e.g. \"100\", \"50mm\", \"3.5in\", or a formula referencing other variables like \"width * 0.1\" (evaluated in dependency order). Capped for the same reason as `name`." },
-        "value": { "type": "number", "description": "Cached evaluated value in mm." }
+        "kind": { "enum": ["length", "scalar"], "description": "Optional variable type. Scalar is evaluated as a unitless formula; omitted or length uses the document length unit for bare numeric input." },
+        "value": { "type": "number", "description": "Cached evaluated value in mm for length variables or a unitless number for scalar variables." }
       }
     },
     "scalarBinding": {
@@ -2941,6 +2957,7 @@ Canonical URL: https://rcamhub.com/schema/rcam-v3.schema.json
           ]
         },
         "boundaryId": { "type": "string", "minLength": 1, "description": "Optional id of a closed entity the pattern is confined to: copies whose motif does not fit wholly inside it are not generated. Whole copies are dropped, never trimmed, so every instance stays a duplicate of the source. The boundary is not part of the pattern and is never copied." },
+        "instanceKeys": { "type": "array", "items": { "type": "string" }, "description": "Optional structural step keys in instanceIds order; preserve identity when boundary culling changes." },
         "sourceSnapshot": { "type": "number", "description": "FNV-32 hash of source geometry (and of the boundary, when there is one); staleness check. Optional." }
       }
     },
@@ -3130,7 +3147,7 @@ Canonical URL: https://rcamhub.com/schema/rcam-v3.schema.json
         "type": { "enum": ["profile", "engrave", "drill", "pocket", "chamfer", "vcarve", "inlay", "relief-rough", "score", "face", "tuft-line", "tuft-fill", "drag-knife", "thread"] },
         "entityIds": { "type": "array", "items": { "type": "string" }, "description": "Target geometry ids." },
         "side": { "enum": ["outside", "inside", "on"], "description": "Which side of the contour the cut runs on: \"outside\" and \"inside\" offset the tool centre by its radius so the part or hole keeps the drawn size; \"on\" runs the tool centre ON the line (no offset), so the cut is one tool diameter wide, and follows open lines as well as closed shapes. Required for \"profile\" (and drives laser kerf offset; \"on\" takes none); ignored — and may be omitted — for every other type." },
-        "followPattern": { "type": "boolean", "description": "When the op's geometry belongs to a pattern, the toolpath covers the whole pattern and follows its count. Set false to cut only the literal entityIds. Default (omitted) = follow." },
+        "followPattern": { "type": "boolean", "description": "When the op's geometry belongs to a pattern, the toolpath covers copies of each targeted source entity and follows its count. Set false to cut only the literal entityIds. Default (omitted) = follow." },
         "face": { "enum": ["top", "bottom"], "description": "Double-sided machining: which face of the stock this op cuts. \"bottom\" ops are machined after the stock is flipped, with geometry mirrored about the flip axis. Absent/\"top\" = the first setup, cut as drawn. Ignored unless the document has \"flip\" set." },
         "toolId": { "type": "string", "description": "Optional reference to a tool id in the top-level \"tools\" array. When it resolves, that tool's geometry/feeds override the inline toolType/diameter/vAngle/tipAngle/feedrate/plungeRate/spindleSpeed/safeZ fields below (which remain as a fallback). toolNumber and the cut settings (depth/stepdown/stepover) always stay per-operation." },
         "toolType": { "enum": ["end-mill", "ball-nose", "v-bit", "drill", "tapered-ball-nose", "thread-mill"] },
